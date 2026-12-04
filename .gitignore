@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.firebase/
+*.tsbuildinfo
+.env
+.env.*
+*.local

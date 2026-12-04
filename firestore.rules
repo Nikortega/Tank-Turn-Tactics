@@ -1,0 +1,42 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isMatchHost(matchId) {
+      return request.auth != null
+        && get(/databases/$(database)/documents/matches/$(matchId)).data.hostId == request.auth.uid;
+    }
+
+    match /matches/{matchId} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null
+        && request.resource.data.status == 'LOBBY'
+        && request.resource.data.hostId == request.auth.uid;
+      allow update: if request.auth != null
+        && request.resource.data.tickCount >= resource.data.tickCount;
+      allow delete: if request.auth != null
+        && resource.data.hostId == request.auth.uid;
+
+      match /players/{playerId} {
+        allow read: if request.auth != null;
+        allow create: if request.auth != null && request.auth.uid == playerId;
+        allow update: if request.auth != null
+          && request.resource.data.ap >= 0
+          && request.resource.data.hearts >= 0
+          && request.resource.data.range >= 1;
+        allow delete: if isMatchHost(matchId);
+      }
+
+      match /actionLog/{eventId} {
+        allow read: if request.auth != null;
+        allow create: if request.auth != null;
+        allow delete: if isMatchHost(matchId);
+      }
+
+      match /juryVotes/{voterId} {
+        allow read: if request.auth != null;
+        allow create, update: if request.auth != null && request.auth.uid == voterId;
+        allow delete: if request.auth != null;
+      }
+    }
+  }
+}
