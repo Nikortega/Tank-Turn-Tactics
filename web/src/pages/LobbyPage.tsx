@@ -1,13 +1,15 @@
 import React, { useEffect, useState } from "react";
-import { User, signOut } from "firebase/auth";
-import { Gamepad2, LogOut, Plus, Swords, Trash2, Users } from "lucide-react";
+import { User, signOut, updateProfile } from "firebase/auth";
+import { Check, Gamepad2, LogOut, Pencil, Plus, Trash2, Users, X } from "lucide-react";
 import { auth } from "../firebase";
+import { BrandLogoSvg } from "../components/TacticalIcons";
 import {
   MATCH_PRESETS,
   MatchSummary,
   createMatch,
   deleteMatch,
   joinMatch,
+  localHourToUtcMinuteOfDay,
   subscribeMatches,
 } from "../services/lobbyService";
 
@@ -25,14 +27,44 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
   const [matches, setMatches] = useState<MatchSummary[]>([]);
   const [matchName, setMatchName] = useState("");
   const [presetKey, setPresetKey] = useState<string>("BLITZ");
+  const [classicTickHour, setClassicTickHour] = useState<string>("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [displayName, setDisplayName] = useState(
+    user.displayName?.trim() || `Tank-${user.uid.slice(0, 4).toUpperCase()}`
+  );
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState("");
+
+  useEffect(() => {
+    setDisplayName(user.displayName?.trim() || `Tank-${user.uid.slice(0, 4).toUpperCase()}`);
+  }, [user.uid, user.displayName]);
 
   useEffect(() => {
     const unsub = subscribeMatches(setMatches);
     return unsub;
   }, []);
+
+  const handleSaveName = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = nameDraft.trim();
+    if (clean.length < 2) {
+      setError("Name must be at least 2 characters.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await updateProfile(user, { displayName: clean });
+      setDisplayName(clean);
+      setEditingName(false);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to update name.");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -40,7 +72,14 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
     setError(null);
     try {
       const preset = MATCH_PRESETS[presetKey] ?? MATCH_PRESETS.CLASSIC;
-      const id = await createMatch(matchName, preset.config, user);
+      const config =
+        presetKey === "CLASSIC" && classicTickHour !== ""
+          ? {
+              ...preset.config,
+              tickMinuteOfDayUtc: localHourToUtcMinuteOfDay(Number(classicTickHour)),
+            }
+          : preset.config;
+      const id = await createMatch(matchName, config, user);
       setMatchName("");
       onOpenMatch(id);
     } catch (err: unknown) {
@@ -82,15 +121,90 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
     <div className="app-shell">
       <header className="top-bar">
         <div className="brand">
-          <Swords size={18} color="var(--cyan)" />
+          <BrandLogoSvg size={32} />
           <span>TANK TURN TACTICS</span>
           <span className="pill green">Online</span>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <span className="pill">
-            {user.displayName || `Tank-${user.uid.slice(0, 4)}`}
-          </span>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          {user.isAnonymous && editingName ? (
+            <form
+              onSubmit={handleSaveName}
+              style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+            >
+              <input
+                type="text"
+                value={nameDraft}
+                onChange={(e) => setNameDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") setEditingName(false);
+                }}
+                maxLength={24}
+                autoFocus
+                disabled={busy}
+                aria-label="Guest name"
+                style={{
+                  width: 130,
+                  padding: "4px 8px",
+                  borderRadius: 6,
+                  border: "1px solid var(--cyan)",
+                  background: "var(--bg)",
+                  color: "var(--text)",
+                  fontSize: 12,
+                }}
+              />
+              <button
+                type="submit"
+                className="btn primary"
+                disabled={busy}
+                title="Save name"
+                style={{ minHeight: 28, padding: "0 8px" }}
+              >
+                <Check size={13} />
+              </button>
+              <button
+                type="button"
+                className="btn"
+                disabled={busy}
+                title="Cancel"
+                onClick={() => setEditingName(false)}
+                style={{ minHeight: 28, padding: "0 8px" }}
+              >
+                <X size={13} />
+              </button>
+            </form>
+          ) : (
+            <span
+              className="pill"
+              style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
+            >
+              <span>{displayName}</span>
+              {user.isAnonymous && (
+                <button
+                  type="button"
+                  title="Change guest name"
+                  aria-label="Change guest name"
+                  disabled={busy}
+                  onClick={() => {
+                    setNameDraft(displayName);
+                    setEditingName(true);
+                    setError(null);
+                  }}
+                  style={{
+                    background: "none",
+                    border: "none",
+                    padding: 0,
+                    color: "var(--muted)",
+                    cursor: "pointer",
+                    display: "inline-flex",
+                    alignItems: "center",
+                  }}
+                >
+                  <Pencil size={12} />
+                </button>
+              )}
+            </span>
+          )}
           <button className="btn" onClick={onOpenSandbox}>
             <Gamepad2 size={14} /> Sandbox
           </button>
@@ -133,6 +247,7 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                   key={m.matchId}
                   style={{
                     display: "flex",
+                    flexWrap: "wrap",
                     justifyContent: "space-between",
                     alignItems: "center",
                     padding: 12,
@@ -142,14 +257,14 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                     gap: 12,
                   }}
                 >
-                  <div>
-                    <div style={{ fontWeight: 600, fontSize: 14 }}>{m.name}</div>
+                  <div style={{ minWidth: 0, flex: "1 1 160px" }}>
+                    <div style={{ fontWeight: 600, fontSize: 14, overflowWrap: "anywhere" }}>{m.name}</div>
                     <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 2 }}>
                       {m.config.gridWidth}×{m.config.gridHeight} • Tick #{m.tickCount}
                     </div>
                   </div>
 
-                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                     <span
                       className={`pill ${
                         m.status === "LOBBY"
@@ -251,6 +366,31 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                   ))}
                 </select>
               </label>
+
+              {presetKey === "CLASSIC" && (
+                <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12 }}>
+                  <span style={{ color: "var(--muted)" }}>Daily Tick Hour (Local)</span>
+                  <select
+                    value={classicTickHour}
+                    onChange={(e) => setClassicTickHour(e.target.value)}
+                    disabled={busy}
+                    style={{
+                      padding: "8px 10px",
+                      borderRadius: 8,
+                      border: "1px solid var(--border)",
+                      background: "var(--bg)",
+                      color: "var(--text)",
+                    }}
+                  >
+                    <option value="">Same time as match start (24h)</option>
+                    {Array.from({ length: 24 }, (_, h) => (
+                      <option key={h} value={String(h)}>
+                        {String(h).padStart(2, "0")}:00
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
 
               <button type="submit" className="btn primary" disabled={busy}>
                 <Plus size={15} /> Create Match

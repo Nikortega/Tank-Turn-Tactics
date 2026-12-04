@@ -1,11 +1,11 @@
 import React, { useState } from "react";
-import { Radar, Send, ShieldPlus } from "lucide-react";
 import {
   DEFAULT_ACTION_COSTS,
   MatchState,
   Player,
   PlayerAction,
 } from "@ttt/shared";
+import { EndTurnBlockIcon, HealthBlockIcon, RangeBlockIcon } from "./TacticalIcons";
 
 interface ActionDockProps {
   state: MatchState;
@@ -80,9 +80,9 @@ export const ActionDock: React.FC<ActionDockProps> = ({
           marginBottom: 10,
         }}
       >
-        <strong style={{ fontSize: 14 }}>Upgrades &amp; Status</strong>
-        <span style={{ fontSize: 12, color: "var(--muted)" }}>
-          {actor.ap} AP • Range {actor.range}
+        <span className="section-title">Command Deck</span>
+        <span className="label-caps" style={{ fontVariantNumeric: "tabular-nums" }}>
+          {actor.ap} AP / RNG {actor.range}
         </span>
       </div>
 
@@ -99,8 +99,8 @@ export const ActionDock: React.FC<ActionDockProps> = ({
               }
               onClick={() => setConfirm({ kind: "HEAL" })}
             >
-              <ShieldPlus size={15} />
-              {atMaxHearts ? "Max ♥" : `Heal (${costs.heal} AP)`}
+              <HealthBlockIcon size={15} />
+              {atMaxHearts ? "Max HP" : `Heal (${costs.heal} AP)`}
             </button>
           )}
 
@@ -115,8 +115,8 @@ export const ActionDock: React.FC<ActionDockProps> = ({
               }
               onClick={() => setConfirm({ kind: "UPGRADE_RANGE" })}
             >
-              <Radar size={15} />
-              {atMaxRange ? "Max Range" : `Range +1 (${costs.upgradeRange} AP)`}
+              <RangeBlockIcon size={15} />
+              {atMaxRange ? "Max Rng" : `Range +1 (${costs.upgradeRange} AP)`}
             </button>
           )}
         </div>
@@ -137,7 +137,7 @@ export const ActionDock: React.FC<ActionDockProps> = ({
               disabled={isSubmitting}
               onClick={executeConfirm}
             >
-              <Send size={14} />
+              <EndTurnBlockIcon size={14} color="var(--field-dark)" />
               {isSubmitting ? "Sending..." : "Confirm"}
             </button>
             <button

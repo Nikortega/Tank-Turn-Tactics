@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from "react";
-import { Award, Ghost } from "lucide-react";
 import { collection, doc, onSnapshot } from "firebase/firestore";
 import { JuryVoteVisibility, MatchState, formatPlayerName } from "@ttt/shared";
 import { db } from "../firebase";
 import { castJuryVote } from "../services/matchService";
+import { GhostBlockIcon, VoteBlockIcon } from "./TacticalIcons";
 
 interface JuryPanelProps {
   match: MatchState;
@@ -89,10 +89,8 @@ export const JuryPanel: React.FC<JuryPanelProps> = ({
     <div
       className="panel"
       style={{
-        borderColor:
-          juryType === "LOBBY"
-            ? "rgba(245, 158, 11, 0.5)"
-            : "rgba(168, 85, 247, 0.5)",
+        borderColor: "var(--signal-orange)",
+        borderWidth: 2,
       }}
     >
       <div
@@ -104,15 +102,15 @@ export const JuryPanel: React.FC<JuryPanelProps> = ({
         }}
       >
         {juryType === "LOBBY" ? (
-          <Award size={16} color="var(--gold)" />
+          <VoteBlockIcon size={16} color="var(--signal-orange)" />
         ) : (
-          <Ghost size={16} color="var(--purple)" />
+          <GhostBlockIcon size={16} color="var(--signal-orange)" />
         )}
-        <strong style={{ fontSize: 14 }}>
+        <span className="section-title">
           {juryType === "LOBBY"
-            ? "Lobby Jury — Bonus AP Vote (0 AP)"
-            : "Haunt Jury — Haunt Vote (0 AP)"}
-        </strong>
+            ? "Lobby Jury — Bonus AP"
+            : "Haunt Jury — Haunt Vote"}
+        </span>
       </div>
 
       <p style={{ margin: "0 0 10px", fontSize: 12, color: "var(--muted)" }}>
@@ -135,7 +133,8 @@ export const JuryPanel: React.FC<JuryPanelProps> = ({
                 gap: 4,
                 padding: "6px 8px",
                 borderRadius: 6,
-                background: "var(--surface-2)",
+                background: "var(--field-dark)",
+                border: "1px solid var(--grid-green)",
               }}
             >
               <div

@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  CLASSIC_TICK_INTERVAL_MS,
   DEFAULT_MATCH_CONFIG,
   MatchState,
   applyAction,
+  computeNextTickAt,
   coordKey,
+  createSandboxSnapshot,
   distance,
   getTargetsInRange,
   getValidMoveTargets,
@@ -432,5 +435,98 @@ describe("Tank Turn Tactics Engine", () => {
     });
     expect(blocked.ok).toBe(false);
     if (!blocked.ok) expect(blocked.code).toBe("TILE_OCCUPIED");
+  });
+
+  it("schedules classic ticks at a configured UTC minute-of-day without drift", () => {
+    const config = {
+      ...DEFAULT_MATCH_CONFIG,
+      tickIntervalMs: CLASSIC_TICK_INTERVAL_MS,
+      tickMinuteOfDayUtc: 19 * 60, // 19:00 UTC
+    };
+
+    // Initial start before 19:00 UTC -> schedules 19:00 UTC same day
+    const beforeTarget = Date.UTC(2026, 11, 4, 15, 30, 0);
+    expect(computeNextTickAt(beforeTarget, 0, config)).toBe(
+      Date.UTC(2026, 11, 4, 19, 0, 0)
+    );
+
+    // Initial start after 19:00 UTC -> schedules 19:00 UTC next day
+    const afterTarget = Date.UTC(2026, 11, 4, 21, 0, 0);
+    expect(computeNextTickAt(afterTarget, 0, config)).toBe(
+      Date.UTC(2026, 11, 5, 19, 0, 0)
+    );
+
+    // Late tick resolution still snaps to 19:00 UTC next day instead of drifting
+    const state = createTestMatch();
+    state.config = config;
+    state.nextTickAt = Date.UTC(2026, 11, 5, 19, 0, 0);
+    const lateNow = Date.UTC(2026, 11, 5, 19, 12, 0);
+    const { state: lateTicked } = resolveTick(state, lateNow, () => 0);
+    expect(lateTicked.nextTickAt).toBe(Date.UTC(2026, 11, 6, 19, 0, 0));
+
+    // Early forced tick pushes nextTickAt to the day after the scheduled tick
+    const earlyNow = Date.UTC(2026, 11, 5, 10, 0, 0);
+    const { state: earlyTicked } = resolveTick(state, earlyNow, () => 0);
+    expect(earlyTicked.nextTickAt).toBe(Date.UTC(2026, 11, 6, 19, 0, 0));
+
+    // Non-classic intervals ignore tickMinuteOfDayUtc
+    const fastConfig = {
+      ...config,
+      tickIntervalMs: 3_600_000,
+    };
+    expect(computeNextTickAt(beforeTarget, 0, fastConfig)).toBe(
+      beforeTarget + 3_600_000
+    );
+  });
+
+  it("creates a mid-game sandbox snapshot preserving rules and hiding secret enemy data", () => {
+    const state = createTestMatch();
+    state.config.showEnemyAp = false;
+    state.config.showEnemyRange = false;
+    state.config.startingRange = 2;
+    state.config.juryVoteVisibility = "NONE";
+    state.config.allowDiagonals = true;
+    state.players.p1.ap = 5;
+    state.players.p1.range = 4;
+    state.players.p2.ap = 7;
+    state.players.p2.range = 5;
+    state.juryVotes = { p3: "p2" };
+    state.actionLog = [
+      {
+        id: "log-1",
+        type: "SHOOT",
+        actorId: "p2",
+        targetId: "p1",
+        summary: "secret",
+        createdAt: 100,
+      },
+    ];
+
+    const snap = createSandboxSnapshot(state, "p1");
+
+    // Viewer keeps own data and all rules (with global log enabled in sandbox)
+    expect(snap.config.allowDiagonals).toBe(true);
+    expect(snap.config.activityFeedVisibility).toBe("GLOBAL");
+    expect(snap.players.p1.ap).toBe(5);
+    expect(snap.players.p1.range).toBe(4);
+
+    // Hidden enemy data is stripped
+    expect(snap.players.p2.ap).toBe(0);
+    expect(snap.players.p2.range).toBe(2);
+    expect(snap.juryVotes).toEqual({});
+    expect(snap.actionLog).toEqual([]);
+
+    // Original state is not mutated
+    expect(state.players.p2.ap).toBe(7);
+    expect(state.players.p2.range).toBe(5);
+
+    // Visible enemy data is preserved when enabled
+    state.config.showEnemyAp = true;
+    state.config.showEnemyRange = true;
+    state.config.juryVoteVisibility = "WHO_VOTED_WHO";
+    const openSnap = createSandboxSnapshot(state, "p1");
+    expect(openSnap.players.p2.ap).toBe(7);
+    expect(openSnap.players.p2.range).toBe(5);
+    expect(openSnap.juryVotes).toEqual({ p3: "p2" });
   });
 });

@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { User, LogIn, UserPlus, Sparkles, Gamepad2 } from "lucide-react";
+import { User, LogIn, UserPlus, Gamepad2 } from "lucide-react";
 import {
   createUserWithEmailAndPassword,
   signInAnonymously,
@@ -7,6 +7,7 @@ import {
   updateProfile,
 } from "firebase/auth";
 import { auth } from "../firebase";
+import { ApBlockIcon, BrandLogoSvg } from "./TacticalIcons";
 
 interface AuthGateProps {
   onOpenSandbox: () => void;
@@ -82,16 +83,19 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onOpenSandbox }) => {
       style={{ alignItems: "center", justifyContent: "center", padding: 20 }}
     >
       <div className="panel" style={{ width: "100%", maxWidth: 400, padding: 24 }}>
-        <div style={{ textAlign: "center", marginBottom: 20 }}>
-          <h1 style={{ margin: 0, fontSize: 22, letterSpacing: "0.03em" }}>
+        <div style={{ textAlign: "center", marginBottom: 24 }}>
+          <div style={{ display: "inline-flex", marginBottom: 12 }}>
+            <BrandLogoSvg size={56} />
+          </div>
+          <h1 style={{ margin: 0, fontSize: 24, lineHeight: "28px", letterSpacing: "0.04em" }}>
             TANK TURN TACTICS
           </h1>
-          <p style={{ margin: "6px 0 0", fontSize: 13, color: "var(--muted)" }}>
+          <p style={{ margin: "6px 0 0", fontSize: 13, color: "var(--muted-sage)" }}>
             Sign in with a name & password or jump in as a guest.
           </p>
         </div>
 
-        <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
+        <div style={{ display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
           <button
             type="button"
             className={`btn ${mode === "LOGIN" ? "primary" : ""}`}
@@ -176,7 +180,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onOpenSandbox }) => {
           }}
         >
           <button type="button" className="btn" disabled={busy} onClick={handleGuest}>
-            <Sparkles size={15} /> Quick Guest Sign-In
+            <ApBlockIcon size={15} /> Quick Guest Sign-In
           </button>
           <button type="button" className="btn" onClick={onOpenSandbox}>
             <Gamepad2 size={15} /> Open Local Sandbox (Offline)

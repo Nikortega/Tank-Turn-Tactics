@@ -23,6 +23,8 @@ export const DEFAULT_ACTION_COSTS: ActionCosts = {
   upgradeRange: 2,
 };
 
+export const CLASSIC_TICK_INTERVAL_MS = 86_400_000; // 24 hours
+
 export interface MatchConfig {
   gridWidth: number;
   gridHeight: number;
@@ -33,6 +35,8 @@ export interface MatchConfig {
   startingRange: number;
   maxRange: number | null;
   tickIntervalMs: number;
+  /** Optional UTC minute-of-day (0..1439) for daily (24h) ticks. */
+  tickMinuteOfDayUtc?: number | null;
   allowDiagonals: boolean;
   rangeShape: RangeShape;
   deadTanksBlockTiles: boolean;
@@ -60,12 +64,13 @@ export const DEFAULT_MATCH_CONFIG: MatchConfig = {
   gridWidth: 16,
   gridHeight: 16,
   startingHearts: 3,
-  maxHearts: 5,
-  startingAp: 1,
+  maxHearts: 3,
+  startingAp: 2,
   maxAp: null,
   startingRange: 3,
   maxRange: 5,
-  tickIntervalMs: 86_400_000, // 24 hours
+  tickIntervalMs: CLASSIC_TICK_INTERVAL_MS,
+  tickMinuteOfDayUtc: null,
   allowDiagonals: false,
   rangeShape: "CIRCULAR",
   deadTanksBlockTiles: true,

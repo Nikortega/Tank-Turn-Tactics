@@ -1,17 +1,21 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { User } from "firebase/auth";
-import { ArrowLeft, Copy, Flag, Play, Trash2, Users } from "lucide-react";
+import { User, updateProfile } from "firebase/auth";
+import { ArrowLeft, Check, Copy, Flag, Pencil, Play, Trash2, Users, X } from "lucide-react";
+import { BrandLogoSvg } from "../components/TacticalIcons";
 import {
   ActivityFeedVisibility,
+  CLASSIC_TICK_INTERVAL_MS,
   Coord,
   DEFAULT_ACTION_COSTS,
   JuryType,
   JuryVoteVisibility,
   MatchConfig,
+  MatchState,
   PLAYER_FLAGS,
   PlayerAction,
   RangeShape,
   coordKey,
+  createSandboxSnapshot,
   formatPlayerName,
   getValidMoveTargets,
 } from "@ttt/shared";
@@ -19,10 +23,13 @@ import {
   RoomData,
   deleteMatch,
   joinMatch,
+  localHourToUtcMinuteOfDay,
   startMatch,
   subscribeMatchRoom,
   updateMatchConfig,
+  updatePlayerDisplayName,
   updatePlayerFlag,
+  utcMinuteOfDayToLocalTime,
 } from "../services/lobbyService";
 import { submitAction, tryRunDueTick } from "../services/matchService";
 import { TacticalGrid } from "../components/TacticalGrid";
@@ -32,6 +39,8 @@ import { ActivityFeed } from "../components/ActivityFeed";
 import { VictoryOverlay } from "../components/VictoryOverlay";
 import { JuryPanel } from "../components/JuryPanel";
 import { FlagIcon, getFlagLabel } from "../components/FlagIcon";
+import { GameConfigModal, GameConfigSummary } from "../components/GameConfigModal";
+import { SandboxPage } from "./SandboxPage";
 
 interface MatchRoomPageProps {
   matchId: string;
@@ -56,9 +65,33 @@ export const MatchRoomPage: React.FC<MatchRoomPageProps> = ({
   const [pingedKeys, setPingedKeys] = useState<Set<string>>(new Set());
   const [inspectingFinal, setInspectingFinal] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [configModalOpen, setConfigModalOpen] = useState(false);
+  const [sandboxSnapshot, setSandboxSnapshot] = useState<MatchState | null>(null);
   const [flagMenuOpen, setFlagMenuOpen] = useState(false);
   const [flagSearch, setFlagSearch] = useState("");
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState("");
   const flagMenuRef = useRef<HTMLDivElement>(null);
+
+  const handleSaveGuestName = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = nameDraft.trim();
+    if (clean.length < 2) {
+      setError("Name must be at least 2 characters.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await updateProfile(user, { displayName: clean });
+      await updatePlayerDisplayName(matchId, user.uid, clean);
+      setEditingName(false);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to update name.");
+    } finally {
+      setBusy(false);
+    }
+  };
   const tickInFlightRef = useRef(false);
 
   useEffect(() => {
@@ -247,13 +280,25 @@ export const MatchRoomPage: React.FC<MatchRoomPageProps> = ({
     }
   };
 
+  if (sandboxSnapshot) {
+    return (
+      <SandboxPage
+        initialState={sandboxSnapshot}
+        viewerPlayerId={user.uid}
+        onBack={() => setSandboxSnapshot(null)}
+        backLabel="Match"
+      />
+    );
+  }
+
   return (
       <div className="app-shell">
       <header className="top-bar">
         <div className="brand">
-          <button className="btn" onClick={onBackToLobby}>
+          <button className="btn" onClick={onBackToLobby} style={{ minHeight: 36, padding: "0 10px" }}>
             <ArrowLeft size={14} /> Lobby
           </button>
+          <BrandLogoSvg size={28} />
           <span>{match.name}</span>
           <span className={`pill ${match.status === "LOBBY" ? "cyan" : "green"}`}>
             {match.status}
@@ -261,7 +306,7 @@ export const MatchRoomPage: React.FC<MatchRoomPageProps> = ({
         </div>
 
         {match.status === "LOBBY" ? (
-          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             <span className="pill">
               <Users size={13} /> {players.length} Players
             </span>
@@ -280,6 +325,10 @@ export const MatchRoomPage: React.FC<MatchRoomPageProps> = ({
                 setError(err instanceof Error ? err.message : "Tick failed.")
               );
             }}
+            onOpenConfig={() => setConfigModalOpen(true)}
+            onOpenSandbox={() =>
+              setSandboxSnapshot(createSandboxSnapshot(match, user.uid))
+            }
           />
         )}
       </header>
@@ -314,6 +363,7 @@ export const MatchRoomPage: React.FC<MatchRoomPageProps> = ({
                     key={p.id}
                     style={{
                       display: "flex",
+                      flexWrap: "wrap",
                       alignItems: "center",
                       gap: 10,
                       padding: 10,
@@ -353,6 +403,7 @@ export const MatchRoomPage: React.FC<MatchRoomPageProps> = ({
                               top: "calc(100% + 6px)",
                               left: 0,
                               width: 276,
+                              maxWidth: "calc(100vw - 48px)",
                               background: "var(--surface)",
                               border: "1px solid var(--cyan)",
                               borderRadius: 10,
@@ -451,9 +502,83 @@ export const MatchRoomPage: React.FC<MatchRoomPageProps> = ({
                         {flagSquare}
                       </span>
                     )}
-                    <strong style={{ fontSize: 14 }}>{formatPlayerName(p)}</strong>
+                    {isMe && user.isAnonymous && editingName ? (
+                      <form
+                        onSubmit={handleSaveGuestName}
+                        style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+                      >
+                        <input
+                          type="text"
+                          value={nameDraft}
+                          onChange={(e) => setNameDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Escape") setEditingName(false);
+                          }}
+                          maxLength={24}
+                          autoFocus
+                          disabled={busy}
+                          aria-label="Guest name"
+                          style={{
+                            width: 140,
+                            padding: "4px 8px",
+                            borderRadius: 6,
+                            border: "1px solid var(--cyan)",
+                            background: "var(--bg)",
+                            color: "var(--text)",
+                            fontSize: 13,
+                          }}
+                        />
+                        <button
+                          type="submit"
+                          className="btn primary"
+                          disabled={busy}
+                          title="Save name"
+                          style={{ minHeight: 28, padding: "0 8px" }}
+                        >
+                          <Check size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="btn"
+                          disabled={busy}
+                          title="Cancel"
+                          onClick={() => setEditingName(false)}
+                          style={{ minHeight: 28, padding: "0 8px" }}
+                        >
+                          <X size={13} />
+                        </button>
+                      </form>
+                    ) : (
+                      <>
+                        <strong style={{ fontSize: 14 }}>{formatPlayerName(p)}</strong>
+                        {isMe && user.isAnonymous && (
+                          <button
+                            type="button"
+                            title="Change guest name"
+                            aria-label="Change guest name"
+                            disabled={busy}
+                            onClick={() => {
+                              setNameDraft(p.displayName);
+                              setEditingName(true);
+                              setError(null);
+                            }}
+                            style={{
+                              background: "none",
+                              border: "none",
+                              padding: 2,
+                              color: "var(--muted)",
+                              cursor: "pointer",
+                              display: "inline-flex",
+                              alignItems: "center",
+                            }}
+                          >
+                            <Pencil size={12} />
+                          </button>
+                        )}
+                      </>
+                    )}
                     {p.id === room.hostId && <span className="pill cyan">Host</span>}
-                    {isMe && <span className="pill green">You</span>}
+                    {isMe && <span className="pill orange">You</span>}
                   </div>
                 );
               })}
@@ -462,7 +587,7 @@ export const MatchRoomPage: React.FC<MatchRoomPageProps> = ({
 
           <aside className="sidebar">
             <div className="panel" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
                 <strong style={{ fontSize: 14 }}>Game Config</strong>
                 <span className="pill" style={{ fontSize: 11 }}>
                   {isHost ? "Host Editable" : "Read-Only (Host Sets Rules)"}
@@ -471,6 +596,51 @@ export const MatchRoomPage: React.FC<MatchRoomPageProps> = ({
 
               {isHost ? (
                 <>
+                  {match.config.tickIntervalMs === CLASSIC_TICK_INTERVAL_MS && (() => {
+                    const tickMin = match.config.tickMinuteOfDayUtc;
+                    const localTime =
+                      tickMin != null ? utcMinuteOfDayToLocalTime(tickMin) : null;
+                    const selectValue =
+                      localTime == null
+                        ? ""
+                        : localTime.minute === 0
+                        ? String(localTime.hour)
+                        : "custom";
+                    return (
+                      <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12 }}>
+                        <span style={{ color: "var(--muted)" }}>Daily Tick Hour (Local)</span>
+                        <select
+                          value={selectValue}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (val === "custom") return;
+                            void handleConfigChange({
+                              tickMinuteOfDayUtc:
+                                val === "" ? null : localHourToUtcMinuteOfDay(Number(val)),
+                            });
+                          }}
+                          style={{
+                            padding: "6px 8px",
+                            borderRadius: 6,
+                            border: "1px solid var(--border)",
+                            background: "var(--bg)",
+                            color: "var(--text)",
+                          }}
+                        >
+                          <option value="">Same time as match start (24h)</option>
+                          {localTime != null && localTime.minute !== 0 && (
+                            <option value="custom">{localTime.label} (Custom)</option>
+                          )}
+                          {Array.from({ length: 24 }, (_, h) => (
+                            <option key={h} value={String(h)}>
+                              {String(h).padStart(2, "0")}:00
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    );
+                  })()}
+
                   <label
                     style={{
                       display: "flex",
@@ -513,36 +683,57 @@ export const MatchRoomPage: React.FC<MatchRoomPageProps> = ({
                     </select>
                   </label>
 
-                  <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12 }}>
-                    <span style={{ color: "var(--muted)" }}>Starting Range</span>
-                    <input
-                      type="number"
-                      min={1}
-                      max={15}
-                      value={match.config.startingRange}
-                      onChange={(e) => {
-                        const val = Math.max(1, Math.min(15, Number(e.target.value) || 1));
-                        void handleConfigChange({ startingRange: val });
-                      }}
-                      style={{
-                        padding: "6px 8px",
-                        borderRadius: 6,
-                        border: "1px solid var(--border)",
-                        background: "var(--bg)",
-                        color: "var(--text)",
-                      }}
-                    />
-                  </label>
+                  <div style={{ borderTop: "1px solid var(--border)", paddingTop: 10 }}>
+                    <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: 6 }}>
+                      Starting Stats
+                    </div>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(84px, 1fr))", gap: 6 }}>
+                      {(
+                        [
+                          ["startingHearts", "Start HP", 1, 99, 3],
+                          ["startingAp", "Start AP", 0, 99, 2],
+                          ["startingRange", "Start Range", 1, 15, 3],
+                        ] as const
+                      ).map(([key, label, min, max, fallback]) => (
+                        <label
+                          key={key}
+                          style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 11 }}
+                        >
+                          <span style={{ color: "var(--muted)" }}>{label}</span>
+                          <input
+                            type="number"
+                            min={min}
+                            max={max}
+                            value={match.config[key] ?? fallback}
+                            onChange={(e) => {
+                              const parsed = Number(e.target.value);
+                              const val = Number.isNaN(parsed)
+                                ? min
+                                : Math.max(min, Math.min(max, Math.floor(parsed)));
+                              void handleConfigChange({ [key]: val });
+                            }}
+                            style={{
+                              padding: "5px 6px",
+                              borderRadius: 6,
+                              border: "1px solid var(--border)",
+                              background: "var(--bg)",
+                              color: "var(--text)",
+                            }}
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  </div>
 
                   <div style={{ borderTop: "1px solid var(--border)", paddingTop: 10 }}>
                     <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: 6 }}>
                       Caps (0 = No Cap)
                     </div>
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6 }}>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(84px, 1fr))", gap: 6 }}>
                       {(
                         [
                           ["maxRange", "Max Range", 5],
-                          ["maxHearts", "Max HP", 5],
+                          ["maxHearts", "Max HP", 3],
                           ["maxAp", "Max AP", 0],
                         ] as const
                       ).map(([key, label, fallback]) => {
@@ -808,100 +999,7 @@ export const MatchRoomPage: React.FC<MatchRoomPageProps> = ({
                   </div>
                 </>
               ) : (
-                <div style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12 }}>
-                  {(() => {
-                    const costs = match.config.actionCosts ?? DEFAULT_ACTION_COSTS;
-                    const heartEvery =
-                      match.config.heartSpawnEveryTicks ?? (match.config.enableHeartSpawns ? 1 : 0);
-                    const feedVis = match.config.activityFeedVisibility ?? "NONE";
-                    const shape = match.config.rangeShape ?? "CIRCULAR";
-                    const juryType = match.config.juryType ?? "HAUNT";
-                    const votesPerAp = match.config.lobbyJuryVotesPerAp ?? 3;
-                    const minThreshold = match.config.lobbyJuryMinApThreshold ?? 1;
-                    const juryVis = match.config.juryVoteVisibility ?? "WHO_VOTED_WHO";
-                    const rows: Array<[string, string]> = [
-                      ["Diagonal Movement", match.config.allowDiagonals ? "Allowed" : "Disabled"],
-                      [
-                        "Range Shape",
-                        shape === "CIRCULAR"
-                          ? "Circular (Radius)"
-                          : shape === "SQUARE"
-                          ? "Square (2×Range + 1)"
-                          : "Simple (Diagonals)",
-                      ],
-                      ["Starting Range", `${match.config.startingRange}`],
-                      [
-                        "Max Range / HP / AP",
-                        `${match.config.maxRange ?? "∞"} / ${match.config.maxHearts ?? "∞"} / ${
-                          match.config.maxAp ?? "∞"
-                        }`,
-                      ],
-                      ["See Others' Range", match.config.showEnemyRange ? "Visible" : "Hidden"],
-                      ["See Others' AP", match.config.showEnemyAp ? "Visible" : "Hidden"],
-                      [
-                        "Bodies Disappear",
-                        (match.config.bodiesDisappear ?? true) ? "Enabled" : "Disabled",
-                      ],
-                      ["Heart Spawn", heartEvery > 0 ? `Every ${heartEvery} tick(s)` : "Off"],
-                      [
-                        "Activity Feed",
-                        feedVis === "NONE" ? "Hidden" : feedVis === "OWN" ? "Own Only" : "Global",
-                      ],
-                      [
-                        "Jury System",
-                        juryType === "LOBBY"
-                          ? `Lobby (${votesPerAp} votes/AP, min ${minThreshold})`
-                          : "Haunt Jury",
-                      ],
-                      ...(juryType === "LOBBY"
-                        ? [
-                            [
-                              "Jury Vote Visibility",
-                              juryVis === "WHO_VOTED_WHO"
-                                ? "Who Voted Who"
-                                : juryVis === "COUNTS_ONLY"
-                                ? "Vote Counts Only"
-                                : "Hidden",
-                            ] as [string, string],
-                          ]
-                        : []),
-                      ["Move / Shoot Cost", `${costs.move} AP / ${costs.shoot} AP`],
-                      [
-                        "Heal",
-                        (match.config.allowHeal ?? true) ? `${costs.heal} AP` : "Disabled",
-                      ],
-                      [
-                        "Range +1",
-                        (match.config.allowUpgradeRange ?? true)
-                          ? `${costs.upgradeRange} AP`
-                          : "Disabled",
-                      ],
-                      ["Gift AP", (match.config.allowGiftAp ?? true) ? "Enabled" : "Disabled"],
-                      [
-                        "Gift Life / Revive",
-                        (match.config.allowGiftHeart ?? true) ? "Enabled" : "Disabled",
-                      ],
-                      [
-                        "Loot AP on Kill",
-                        match.config.lootApOnKill ? "Enabled" : "Disabled",
-                      ],
-                    ];
-                    return rows.map(([label, value]) => (
-                      <div
-                        key={label}
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          padding: "4px 0",
-                          borderBottom: "1px solid rgba(38, 50, 72, 0.5)",
-                        }}
-                      >
-                        <span style={{ color: "var(--muted)" }}>{label}</span>
-                        <strong style={{ color: "var(--text)" }}>{value}</strong>
-                      </div>
-                    ));
-                  })()}
-                </div>
+                <GameConfigSummary config={match.config} />
               )}
             </div>
 
@@ -1043,6 +1141,13 @@ export const MatchRoomPage: React.FC<MatchRoomPageProps> = ({
             )}
           </aside>
         </main>
+      )}
+
+      {configModalOpen && (
+        <GameConfigModal
+          config={match.config}
+          onClose={() => setConfigModalOpen(false)}
+        />
       )}
 
       {match.status === "ENDED" && !inspectingFinal && (

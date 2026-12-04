@@ -59,10 +59,10 @@ export const ActivityFeed: React.FC<ActivityFeedProps> = ({
           marginBottom: 8,
         }}
       >
-        <strong style={{ fontSize: 14 }}>
-          Activity Feed ({visibleEntries.length})
-        </strong>
-        <span style={{ fontSize: 11, color: "var(--muted)" }}>
+        <span className="section-title">
+          Activity Log ({visibleEntries.length})
+        </span>
+        <span className="label-caps">
           {visibility === "OWN" ? "Own Only" : "Global"}
         </span>
       </div>

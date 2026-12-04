@@ -34,7 +34,7 @@ export const App: React.FC = () => {
   };
 
   if (route.view === "SANDBOX") {
-    return <SandboxPage />;
+    return <SandboxPage onBack={() => navigate("#/")} backLabel="Lobby" />;
   }
 
   if (user === undefined) {

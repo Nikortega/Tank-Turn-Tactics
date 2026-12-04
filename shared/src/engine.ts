@@ -1,6 +1,7 @@
 import {
   ActionCosts,
   ActionLogEntry,
+  CLASSIC_TICK_INTERVAL_MS,
   Coord,
   DEFAULT_ACTION_COSTS,
   EngineResult,
@@ -165,12 +166,47 @@ function cloneState(state: MatchState): MatchState {
   }
   return {
     ...state,
-    config: { ...state.config },
+    config: {
+      ...state.config,
+      actionCosts: getActionCosts(state.config),
+    },
     players,
     heartPickups: [...state.heartPickups],
     juryVotes: { ...state.juryVotes },
     actionLog: [...state.actionLog],
   };
+}
+
+/**
+ * Clones a live match state into a local sandbox snapshot from a player's
+ * perspective, preserving all match rules while stripping data hidden from
+ * that player (enemy AP/range when disabled, raw jury votes, and action log).
+ */
+export function createSandboxSnapshot(
+  state: MatchState,
+  viewerPlayerId: string
+): MatchState {
+  const cloned = cloneState(state);
+  cloned.config.activityFeedVisibility = "GLOBAL";
+  const showEnemyAp = cloned.config.showEnemyAp === true;
+  const showEnemyRange = cloned.config.showEnemyRange === true;
+
+  for (const player of Object.values(cloned.players)) {
+    if (player.id === viewerPlayerId) continue;
+    if (!showEnemyAp) {
+      player.ap = 0;
+    }
+    if (!showEnemyRange) {
+      player.range = cloned.config.startingRange;
+    }
+  }
+
+  if (cloned.config.juryVoteVisibility !== "WHO_VOTED_WHO") {
+    cloned.juryVotes = {};
+  }
+  cloned.actionLog = [];
+
+  return cloned;
 }
 
 function checkAndApplyWinCondition(
@@ -528,6 +564,36 @@ export function applyAction(
 }
 
 /**
+ * Computes the timestamp for the next tick.
+ * For classic (24h) games with a configured `tickMinuteOfDayUtc`, aligns to the next
+ * occurrence of that UTC time strictly after `Math.max(now, currentNextTickAt)`.
+ */
+export function computeNextTickAt(
+  now: number,
+  currentNextTickAt: number,
+  config: MatchConfig
+): number {
+  const base = Math.max(now, currentNextTickAt);
+  const minuteOfDay = config.tickMinuteOfDayUtc;
+  if (
+    config.tickIntervalMs === CLASSIC_TICK_INTERVAL_MS &&
+    minuteOfDay != null &&
+    Number.isFinite(minuteOfDay)
+  ) {
+    const normalized = ((Math.floor(minuteOfDay) % 1440) + 1440) % 1440;
+    const targetHour = Math.floor(normalized / 60);
+    const targetMinute = normalized % 60;
+    const candidate = new Date(base);
+    candidate.setUTCHours(targetHour, targetMinute, 0, 0);
+    if (candidate.getTime() <= base) {
+      candidate.setUTCDate(candidate.getUTCDate() + 1);
+    }
+    return candidate.getTime();
+  }
+  return base + config.tickIntervalMs;
+}
+
+/**
  * Resolves a periodic tick: Jury haunting, +1 AP distribution, and optional heart spawn.
  */
 export function resolveTick(
@@ -664,7 +730,7 @@ export function resolveTick(
   // 4. Advance cycle
   next.juryVotes = {};
   next.tickCount += 1;
-  next.nextTickAt = Math.max(now, next.nextTickAt) + next.config.tickIntervalMs;
+  next.nextTickAt = computeNextTickAt(now, next.nextTickAt, next.config);
 
   events.push(
     makeEvent("TICK", null, null, `Tick #${next.tickCount}: +1 AP distributed.`, now)

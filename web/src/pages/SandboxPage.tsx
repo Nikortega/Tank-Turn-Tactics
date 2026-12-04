@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Clock, Heart, Radar, RotateCcw, Users, Zap } from "lucide-react";
+import { ArrowLeft, RotateCcw } from "lucide-react";
 import {
   Coord,
   DEFAULT_MATCH_CONFIG,
@@ -7,12 +7,19 @@ import {
   PlayerAction,
   applyAction,
   coordKey,
+  createSandboxSnapshot,
   formatPlayerName,
   getValidMoveTargets,
   resolveTick,
 } from "@ttt/shared";
 import { TacticalGrid } from "../components/TacticalGrid";
 import { ActionDock } from "../components/ActionDock";
+import {
+  ApBlockIcon,
+  BrandLogoSvg,
+  HealthBlockIcon,
+  RangeBlockIcon,
+} from "../components/TacticalIcons";
 
 function createInitialSandboxState(): MatchState {
   const now = Date.now();
@@ -20,7 +27,7 @@ function createInitialSandboxState(): MatchState {
     matchId: "sandbox",
     name: "Local Tactical Sandbox",
     status: "ACTIVE",
-    config: { ...DEFAULT_MATCH_CONFIG },
+    config: { ...DEFAULT_MATCH_CONFIG, activityFeedVisibility: "GLOBAL" },
     tickCount: 1,
     nextTickAt: now + DEFAULT_MATCH_CONFIG.tickIntervalMs,
     winnerId: null,
@@ -80,9 +87,46 @@ function createInitialSandboxState(): MatchState {
   };
 }
 
-export const SandboxPage: React.FC = () => {
-  const [state, setState] = useState<MatchState>(createInitialSandboxState);
-  const [activePlayerId, setActivePlayerId] = useState<string>("alice");
+export interface SandboxPageProps {
+  initialState?: MatchState;
+  viewerPlayerId?: string;
+  onBack?: () => void;
+  backLabel?: string;
+}
+
+function buildStartingState(
+  initialState?: MatchState,
+  viewerPlayerId?: string
+): MatchState {
+  if (!initialState) return createInitialSandboxState();
+  return createSandboxSnapshot(initialState, viewerPlayerId ?? "");
+}
+
+function resolveDefaultActivePlayerId(
+  state: MatchState,
+  viewerPlayerId?: string
+): string {
+  if (viewerPlayerId && state.players[viewerPlayerId]) {
+    return viewerPlayerId;
+  }
+  return Object.keys(state.players)[0] ?? "";
+}
+
+export const SandboxPage: React.FC<SandboxPageProps> = ({
+  initialState,
+  viewerPlayerId,
+  onBack,
+  backLabel = "Back",
+}) => {
+  const [state, setState] = useState<MatchState>(() =>
+    buildStartingState(initialState, viewerPlayerId)
+  );
+  const [activePlayerId, setActivePlayerId] = useState<string>(() =>
+    resolveDefaultActivePlayerId(
+      buildStartingState(initialState, viewerPlayerId),
+      viewerPlayerId
+    )
+  );
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
   const [pendingMoveCoord, setPendingMoveCoord] = useState<Coord | null>(null);
   const [actionMenuPlayerId, setActionMenuPlayerId] = useState<string | null>(null);
@@ -116,8 +160,9 @@ export const SandboxPage: React.FC = () => {
   };
 
   const handleReset = () => {
-    setState(createInitialSandboxState());
-    setActivePlayerId("alice");
+    const fresh = buildStartingState(initialState, viewerPlayerId);
+    setState(fresh);
+    setActivePlayerId(resolveDefaultActivePlayerId(fresh, viewerPlayerId));
     setSelectedPlayerId(null);
     setPendingMoveCoord(null);
     setActionMenuPlayerId(null);
@@ -128,28 +173,46 @@ export const SandboxPage: React.FC = () => {
     <div className="app-shell">
       <header className="top-bar">
         <div className="brand">
-          <span>TANK TURN TACTICS</span>
-          <span className="pill cyan">Sandbox Mode</span>
+          {onBack && (
+            <button
+              type="button"
+              className="btn"
+              onClick={onBack}
+              style={{ minHeight: 36, padding: "0 10px" }}
+            >
+              <ArrowLeft size={14} /> {backLabel}
+            </button>
+          )}
+          <BrandLogoSvg size={32} />
+          <span>{initialState ? state.name : "TANK TURN TACTICS"}</span>
+          <span className="pill cyan">Sandbox</span>
         </div>
 
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
-          <span className="pill">
-            <Clock size={13} /> Tick #{state.tickCount}
-          </span>
-          <span className="pill">
-            <Users size={13} /> {livingCount}/{Object.keys(state.players).length} Alive
-          </span>
+        <div className="hud-strip">
+          <div className="hud-stat">
+            <span className="label-caps">Tick</span>
+            <span className="hud-stat-val">#{state.tickCount}</span>
+          </div>
+          <div className="hud-stat">
+            <span className="label-caps">Alive</span>
+            <span className="hud-stat-val">
+              {livingCount}/{Object.keys(state.players).length}
+            </span>
+          </div>
           {actor && (
             <>
-              <span className="pill red">
-                <Heart size={13} /> {actor.hearts}
-              </span>
-              <span className="pill gold">
-                <Zap size={13} /> {actor.ap} AP
-              </span>
-              <span className="pill cyan">
-                <Radar size={13} /> Range {actor.range}
-              </span>
+              <div className="hud-stat red">
+                <HealthBlockIcon size={14} color="var(--alert-red)" />
+                <span className="hud-stat-val">{actor.hearts}</span>
+              </div>
+              <div className="hud-stat orange">
+                <ApBlockIcon size={14} color="var(--signal-orange)" />
+                <span className="hud-stat-val">{actor.ap} AP</span>
+              </div>
+              <div className="hud-stat blue">
+                <RangeBlockIcon size={14} color="var(--ally-blue)" />
+                <span className="hud-stat-val">RNG {actor.range}</span>
+              </div>
             </>
           )}
         </div>
@@ -167,7 +230,7 @@ export const SandboxPage: React.FC = () => {
               gap: 8,
             }}
           >
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", maxWidth: "100%" }}>
               <label style={{ fontSize: 12, color: "var(--muted)" }}>
                 Controlling:
               </label>
@@ -186,19 +249,32 @@ export const SandboxPage: React.FC = () => {
                   borderRadius: 6,
                   padding: "4px 8px",
                   fontSize: 13,
+                  maxWidth: "100%",
                 }}
               >
-                {Object.values(state.players).map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {formatPlayerName(p)} ({p.status === "DEAD" ? "DEAD" : `${p.hearts}♥ ${p.ap}AP`})
-                  </option>
-                ))}
+                {Object.values(state.players).map((p) => {
+                  const hideAp =
+                    Boolean(viewerPlayerId) &&
+                    p.id !== viewerPlayerId &&
+                    state.config.showEnemyAp !== true;
+                  return (
+                    <option key={p.id} value={p.id}>
+                      {formatPlayerName(p)} (
+                      {p.status === "DEAD"
+                        ? "DEAD"
+                        : hideAp
+                          ? `${p.hearts}♥`
+                          : `${p.hearts}♥ ${p.ap}AP`}
+                      )
+                    </option>
+                  );
+                })}
               </select>
             </div>
 
-            <div style={{ display: "flex", gap: 8 }}>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               <button className="btn" onClick={handleSimulateTick}>
-                <Zap size={14} /> Simulate Tick (+1 AP)
+                <ApBlockIcon size={14} /> Simulate Tick (+1 AP)
               </button>
               <button className="btn" onClick={handleReset}>
                 <RotateCcw size={14} /> Reset
@@ -275,9 +351,19 @@ export const SandboxPage: React.FC = () => {
           />
 
           <div className="panel">
-            <strong style={{ fontSize: 14, display: "block", marginBottom: 8 }}>
-              Sandbox Log ({state.actionLog.length})
-            </strong>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginBottom: 8,
+              }}
+            >
+              <strong style={{ fontSize: 14 }}>
+                Sandbox Log ({state.actionLog.length})
+              </strong>
+              <span className="label-caps">Global</span>
+            </div>
             <div className="log-list">
               {state.actionLog.length === 0 ? (
                 <div style={{ fontSize: 12, color: "var(--muted)" }}>

@@ -13,11 +13,13 @@ import {
 } from "firebase/firestore";
 import { User } from "firebase/auth";
 import {
+  CLASSIC_TICK_INTERVAL_MS,
   DEFAULT_MATCH_CONFIG,
   MatchConfig,
   MatchState,
   PLAYER_FLAGS,
   Player,
+  computeNextTickAt,
   coordKey,
 } from "@ttt/shared";
 import { db } from "../firebase";
@@ -51,7 +53,7 @@ export interface MatchSummary {
 export const MATCH_PRESETS: Record<string, { label: string; config: MatchConfig }> = {
   CLASSIC: {
     label: "Classic (24h Tick)",
-    config: { ...DEFAULT_MATCH_CONFIG, tickIntervalMs: 86_400_000 },
+    config: { ...DEFAULT_MATCH_CONFIG, tickIntervalMs: CLASSIC_TICK_INTERVAL_MS },
   },
   FAST: {
     label: "Fast (1h Tick)",
@@ -62,6 +64,28 @@ export const MATCH_PRESETS: Record<string, { label: string; config: MatchConfig 
     config: { ...DEFAULT_MATCH_CONFIG, tickIntervalMs: 120_000, startingAp: 2 },
   },
 };
+
+/** Converts a local hour (0..23) to UTC minute-of-day (0..1439). */
+export function localHourToUtcMinuteOfDay(localHour: number): number {
+  const d = new Date();
+  d.setHours(localHour, 0, 0, 0);
+  return d.getUTCHours() * 60 + d.getUTCMinutes();
+}
+
+/** Converts a UTC minute-of-day (0..1439) to the viewer's local hour, minute, and HH:MM label. */
+export function utcMinuteOfDayToLocalTime(minuteOfDayUtc: number): {
+  hour: number;
+  minute: number;
+  label: string;
+} {
+  const normalized = ((Math.floor(minuteOfDayUtc) % 1440) + 1440) % 1440;
+  const d = new Date();
+  d.setUTCHours(Math.floor(normalized / 60), normalized % 60, 0, 0);
+  const hour = d.getHours();
+  const minute = d.getMinutes();
+  const label = `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+  return { hour, minute, label };
+}
 
 function getPlayerName(user: User): string {
   return user.displayName?.trim() || `Tank-${user.uid.slice(0, 4).toUpperCase()}`;
@@ -86,6 +110,10 @@ export function subscribeMatches(cb: (matches: MatchSummary[]) => void): () => v
     });
     cb(items);
   });
+}
+
+function clampToCap(value: number, cap: number | null): number {
+  return cap != null ? Math.min(value, cap) : value;
 }
 
 /** Creates a new match in LOBBY status and adds the host as the first player. */
@@ -181,6 +209,21 @@ export async function updatePlayerFlag(
   await updateDoc(playerRef, { flag });
 }
 
+/** Updates a player's displayName in the lobby. */
+export async function updatePlayerDisplayName(
+  matchId: string,
+  playerId: string,
+  displayName: string
+): Promise<void> {
+  const clean = displayName.trim();
+  if (clean.length < 2) {
+    throw new Error("Name must be at least 2 characters.");
+  }
+
+  const playerRef = doc(db, "matches", matchId, "players", playerId);
+  await updateDoc(playerRef, { displayName: clean });
+}
+
 /** Starts a LOBBY match by assigning random non-overlapping spawn positions and missing flags. */
 export async function startMatch(matchId: string, callerUid: string): Promise<void> {
   const matchRef = doc(db, "matches", matchId);
@@ -233,9 +276,9 @@ export async function startMatch(matchId: string, callerUid: string): Promise<vo
       tx.update(pSnap.ref, {
         position: { x, y },
         flag: assignedFlag,
-        hearts: config.startingHearts,
-        ap: config.startingAp,
-        range: config.startingRange,
+        hearts: clampToCap(config.startingHearts, config.maxHearts),
+        ap: clampToCap(config.startingAp, config.maxAp),
+        range: clampToCap(config.startingRange, config.maxRange),
         status: "ALIVE",
         isHaunted: false,
       });
@@ -245,7 +288,7 @@ export async function startMatch(matchId: string, callerUid: string): Promise<vo
     tx.update(matchRef, {
       status: "ACTIVE",
       tickCount: 1,
-      nextTickAt: now + config.tickIntervalMs,
+      nextTickAt: computeNextTickAt(now, 0, config),
     });
   });
 }

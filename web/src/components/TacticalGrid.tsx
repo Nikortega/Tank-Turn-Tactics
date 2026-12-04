@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Check, Crosshair, Ghost, Heart, Minus, Plus, Skull, X, Zap } from "lucide-react";
+import { Minus, Plus, X } from "lucide-react";
 import {
   Coord,
   DEFAULT_ACTION_COSTS,
@@ -12,6 +12,16 @@ import {
   isWithinRange,
 } from "@ttt/shared";
 import { FlagIcon } from "./FlagIcon";
+import {
+  AllyRangeOverlaySvg,
+  EnemyRangeOverlaySvg,
+  FireBlockIcon,
+  GhostBlockIcon,
+  GiveBlockIcon,
+  HealthBlockIcon,
+  PickupTileOverlaySvg,
+  TargetBracketsSvg,
+} from "./TacticalIcons";
 
 interface TacticalGridProps {
   state: MatchState;
@@ -43,8 +53,30 @@ export const TacticalGrid: React.FC<TacticalGridProps> = ({
   onSubmitAction,
 }) => {
   const { gridWidth, gridHeight } = state.config;
+  const sizerRef = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
+  const [containerWidth, setContainerWidth] = useState<number>(0);
   const [giftApAmount, setGiftApAmount] = useState(1);
+
+  useEffect(() => {
+    const el = sizerRef.current;
+    if (!el) return;
+    const updateWidth = () => {
+      setContainerWidth(el.clientWidth);
+    };
+    updateWidth();
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", updateWidth);
+      return () => window.removeEventListener("resize", updateWidth);
+    }
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        setContainerWidth(entry.contentRect.width);
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     setGiftApAmount(1);
@@ -189,6 +221,9 @@ export const TacticalGrid: React.FC<TacticalGridProps> = ({
             }
           }}
         >
+          {inRange && !isPendingMove && (
+            isEnemyRange ? <EnemyRangeOverlaySvg /> : <AllyRangeOverlaySvg />
+          )}
           {occupant ? (
             <div
               className={[
@@ -199,12 +234,21 @@ export const TacticalGrid: React.FC<TacticalGridProps> = ({
                 .filter(Boolean)
                 .join(" ")}
             >
-              {occupant.status === "DEAD" ? (
-                <Skull size={14} />
-              ) : occupant.isHaunted ? (
-                <Ghost size={14} />
-              ) : (
-                <FlagIcon flag={getPlayerFlag(occupant)} />
+              <FlagIcon flag={getPlayerFlag(occupant)} />
+              {occupant.status === "ALIVE" && occupant.isHaunted && (
+                <span
+                  style={{
+                    position: "absolute",
+                    top: -3,
+                    right: -3,
+                    background: "var(--field-dark)",
+                    padding: 1,
+                    display: "inline-flex",
+                  }}
+                  title="Haunted"
+                >
+                  <GhostBlockIcon size={11} color="var(--signal-orange)" />
+                </span>
               )}
               {occupant.status === "ALIVE" && (
                 <>
@@ -217,10 +261,10 @@ export const TacticalGrid: React.FC<TacticalGridProps> = ({
             </div>
           ) : (
             <>
-              {hasPickup && <Heart size={16} className="heart-pickup" fill="currentColor" />}
+              {hasPickup && <PickupTileOverlaySvg />}
               {isPendingMove && (
-                <span className="move-confirm-badge" aria-label="Click again to confirm move">
-                  <Check size={12} strokeWidth={3} />
+                <span className="target-brackets" aria-label="Click again to confirm move">
+                  <TargetBracketsSvg color="#14201b" />
                 </span>
               )}
             </>
@@ -282,8 +326,8 @@ export const TacticalGrid: React.FC<TacticalGridProps> = ({
                         onCloseActionMenu();
                       }}
                     >
-                      <Crosshair size={13} />
-                      <span>Shoot ({costs.shoot} AP)</span>
+                      <FireBlockIcon size={13} />
+                      <span>Fire ({costs.shoot} AP)</span>
                     </button>
                   )}
 
@@ -327,7 +371,7 @@ export const TacticalGrid: React.FC<TacticalGridProps> = ({
                           onCloseActionMenu();
                         }}
                       >
-                        <Zap size={13} />
+                        <GiveBlockIcon size={13} />
                         <span>Give {clampedApAmount} AP</span>
                       </button>
                     </div>
@@ -347,8 +391,8 @@ export const TacticalGrid: React.FC<TacticalGridProps> = ({
                         onCloseActionMenu();
                       }}
                     >
-                      <Heart size={13} />
-                      <span>{occupant.status === "DEAD" ? "Revive (1 ♥)" : "Gift 1 ♥"}</span>
+                      <HealthBlockIcon size={13} />
+                      <span>{occupant.status === "DEAD" ? "Revive (1)" : "Gift 1"}</span>
                     </button>
                   )}
 
@@ -366,15 +410,70 @@ export const TacticalGrid: React.FC<TacticalGridProps> = ({
     }
   }
 
+  const maxTileSize = gridWidth > 16 || gridHeight > 16 ? 34 : 44;
+  let tileSize = maxTileSize;
+  let isCompact = false;
+
+  if (containerWidth > 0) {
+    // Standard chrome: 24px axis + 4px gap + 20px frame padding/border + (gridWidth - 1) * 4px gap
+    const standardChrome = 48 + Math.max(0, gridWidth - 1) * 4;
+    const standardFit = Math.floor((containerWidth - standardChrome) / gridWidth);
+    if (standardFit >= maxTileSize) {
+      tileSize = maxTileSize;
+      isCompact = false;
+    } else if (standardFit > 28) {
+      tileSize = standardFit;
+      isCompact = false;
+    } else {
+      // Compact chrome: 16px axis + 2px gap + 12px frame padding/border + (gridWidth - 1) * 2px gap
+      const compactChrome = 30 + Math.max(0, gridWidth - 1) * 2;
+      const compactFit = Math.floor((containerWidth - compactChrome) / gridWidth);
+      tileSize = Math.max(18, Math.min(maxTileSize, compactFit));
+      isCompact = true;
+    }
+  }
+
+  const colLabels = Array.from({ length: gridWidth }, (_, i) =>
+    String.fromCharCode(65 + (i % 26))
+  );
+  const rowLabels = Array.from({ length: gridHeight }, (_, i) => String(i + 1));
+
   return (
-    <div
-      ref={gridRef}
-      className="tactical-grid"
-      style={{
-        gridTemplateColumns: `repeat(${gridWidth}, 34px)`,
-      }}
-    >
-      {cells}
+    <div ref={sizerRef} className="board-sizer">
+      <div
+        className={`board-frame${isCompact ? " compact" : ""}`}
+        style={{ ["--tile" as string]: `${tileSize}px` }}
+      >
+        <div
+          className="board-col-labels"
+          style={{ gridTemplateColumns: `repeat(${gridWidth}, ${tileSize}px)` }}
+        >
+          {colLabels.map((lbl, idx) => (
+            <span key={idx} className="board-axis-label">
+              {lbl}
+            </span>
+          ))}
+        </div>
+        <div
+          className="board-row-labels"
+          style={{ gridTemplateRows: `repeat(${gridHeight}, ${tileSize}px)` }}
+        >
+          {rowLabels.map((lbl, idx) => (
+            <span key={idx} className="board-axis-label">
+              {lbl}
+            </span>
+          ))}
+        </div>
+        <div
+          ref={gridRef}
+          className="tactical-grid"
+          style={{
+            gridTemplateColumns: `repeat(${gridWidth}, ${tileSize}px)`,
+          }}
+        >
+          {cells}
+        </div>
+      </div>
     </div>
   );
 };
