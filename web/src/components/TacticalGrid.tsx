@@ -31,6 +31,7 @@ interface TacticalGridProps {
   actionMenuPlayerId: string | null;
   validMoveKeys: Set<string>;
   pingedKeys?: Set<string>;
+  unknownApPlayerIds?: Set<string>;
   isSubmitting?: boolean;
   onSelectTile: (coord: Coord) => void;
   onSelectPlayer: (player: Player) => void;
@@ -46,6 +47,7 @@ export const TacticalGrid: React.FC<TacticalGridProps> = ({
   actionMenuPlayerId,
   validMoveKeys,
   pingedKeys = new Set(),
+  unknownApPlayerIds,
   isSubmitting = false,
   onSelectTile,
   onSelectPlayer,
@@ -253,8 +255,12 @@ export const TacticalGrid: React.FC<TacticalGridProps> = ({
               {occupant.status === "ALIVE" && (
                 <>
                   <span className="token-hp">{occupant.hearts}</span>
-                  {(occupant.id === currentPlayerId || state.config.showEnemyAp === true) && (
-                    <span className="token-ap">{occupant.ap}</span>
+                  {(occupant.id === currentPlayerId ||
+                    state.config.showEnemyAp === true ||
+                    unknownApPlayerIds !== undefined) && (
+                    <span className="token-ap">
+                      {unknownApPlayerIds?.has(occupant.id) ? "?" : occupant.ap}
+                    </span>
                   )}
                 </>
               )}
@@ -305,7 +311,9 @@ export const TacticalGrid: React.FC<TacticalGridProps> = ({
                 {occupant.status === "DEAD"
                   ? "Dead Wreckage"
                   : `${occupant.hearts} ♥${
-                      state.config.showEnemyAp === true ? ` • ${occupant.ap} AP` : ""
+                      unknownApPlayerIds !== undefined || state.config.showEnemyAp === true
+                        ? ` • ${unknownApPlayerIds?.has(occupant.id) ? "?" : occupant.ap} AP`
+                        : ""
                     }`}
                 {!inTargetRange && " • Out of range"}
               </div>

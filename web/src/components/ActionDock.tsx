@@ -11,6 +11,8 @@ interface ActionDockProps {
   state: MatchState;
   actor: Player | null;
   isSubmitting?: boolean;
+  isUnknownAp?: boolean;
+  isUnknownRange?: boolean;
   onSubmitAction: (action: PlayerAction) => void;
 }
 
@@ -22,6 +24,8 @@ export const ActionDock: React.FC<ActionDockProps> = ({
   state,
   actor,
   isSubmitting = false,
+  isUnknownAp = false,
+  isUnknownRange = false,
   onSubmitAction,
 }) => {
   const [confirm, setConfirm] = useState<PendingConfirm | null>(null);
@@ -82,7 +86,7 @@ export const ActionDock: React.FC<ActionDockProps> = ({
       >
         <span className="section-title">Command Deck</span>
         <span className="label-caps" style={{ fontVariantNumeric: "tabular-nums" }}>
-          {actor.ap} AP / RNG {actor.range}
+          {isUnknownAp ? "?" : actor.ap} AP / RNG {isUnknownRange ? "?" : actor.range}
         </span>
       </div>
 

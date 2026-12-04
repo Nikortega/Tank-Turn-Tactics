@@ -46,7 +46,7 @@ export const App: React.FC = () => {
   }
 
   if (!user) {
-    return <AuthGate onOpenSandbox={() => navigate("#/sandbox")} />;
+    return <AuthGate />;
   }
 
   if (route.view === "MATCH" && route.matchId) {

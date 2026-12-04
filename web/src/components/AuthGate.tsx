@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { User, LogIn, UserPlus, Gamepad2 } from "lucide-react";
+import { User, LogIn, UserPlus } from "lucide-react";
 import {
   createUserWithEmailAndPassword,
   signInAnonymously,
@@ -9,10 +9,6 @@ import {
 import { auth } from "../firebase";
 import { ApBlockIcon, BrandLogoSvg } from "./TacticalIcons";
 
-interface AuthGateProps {
-  onOpenSandbox: () => void;
-}
-
 function usernameToEmail(username: string): string {
   const slug = username
     .trim()
@@ -21,7 +17,7 @@ function usernameToEmail(username: string): string {
   return `${slug}@ttt.local`;
 }
 
-export const AuthGate: React.FC<AuthGateProps> = ({ onOpenSandbox }) => {
+export const AuthGate: React.FC = () => {
   const [mode, setMode] = useState<"LOGIN" | "REGISTER">("LOGIN");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -181,9 +177,6 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onOpenSandbox }) => {
         >
           <button type="button" className="btn" disabled={busy} onClick={handleGuest}>
             <ApBlockIcon size={15} /> Quick Guest Sign-In
-          </button>
-          <button type="button" className="btn" onClick={onOpenSandbox}>
-            <Gamepad2 size={15} /> Open Local Sandbox (Offline)
           </button>
         </div>
       </div>

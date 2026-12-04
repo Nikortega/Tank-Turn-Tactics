@@ -112,6 +112,34 @@ function resolveDefaultActivePlayerId(
   return Object.keys(state.players)[0] ?? "";
 }
 
+function buildInitialUnknownApIds(
+  state: MatchState,
+  viewerPlayerId?: string
+): Set<string> {
+  if (!viewerPlayerId || state.config.showEnemyAp === true) {
+    return new Set();
+  }
+  return new Set(
+    Object.values(state.players)
+      .filter((p) => p.id !== viewerPlayerId)
+      .map((p) => p.id)
+  );
+}
+
+function buildInitialUnknownRangeIds(
+  state: MatchState,
+  viewerPlayerId?: string
+): Set<string> {
+  if (!viewerPlayerId || state.config.showEnemyRange === true) {
+    return new Set();
+  }
+  return new Set(
+    Object.values(state.players)
+      .filter((p) => p.id !== viewerPlayerId)
+      .map((p) => p.id)
+  );
+}
+
 export const SandboxPage: React.FC<SandboxPageProps> = ({
   initialState,
   viewerPlayerId,
@@ -123,6 +151,18 @@ export const SandboxPage: React.FC<SandboxPageProps> = ({
   );
   const [activePlayerId, setActivePlayerId] = useState<string>(() =>
     resolveDefaultActivePlayerId(
+      buildStartingState(initialState, viewerPlayerId),
+      viewerPlayerId
+    )
+  );
+  const [unknownApPlayerIds, setUnknownApPlayerIds] = useState<Set<string>>(() =>
+    buildInitialUnknownApIds(
+      buildStartingState(initialState, viewerPlayerId),
+      viewerPlayerId
+    )
+  );
+  const [unknownRangePlayerIds, setUnknownRangePlayerIds] = useState<Set<string>>(() =>
+    buildInitialUnknownRangeIds(
       buildStartingState(initialState, viewerPlayerId),
       viewerPlayerId
     )
@@ -163,10 +203,88 @@ export const SandboxPage: React.FC<SandboxPageProps> = ({
     const fresh = buildStartingState(initialState, viewerPlayerId);
     setState(fresh);
     setActivePlayerId(resolveDefaultActivePlayerId(fresh, viewerPlayerId));
+    setUnknownApPlayerIds(buildInitialUnknownApIds(fresh, viewerPlayerId));
+    setUnknownRangePlayerIds(buildInitialUnknownRangeIds(fresh, viewerPlayerId));
     setSelectedPlayerId(null);
     setPendingMoveCoord(null);
     setActionMenuPlayerId(null);
     setErrorMsg(null);
+  };
+
+  const handleSetActorAp = (rawValue: string) => {
+    if (!actor) return;
+    if (rawValue.trim() === "") {
+      setState((prev) => ({
+        ...prev,
+        players: {
+          ...prev.players,
+          [actor.id]: { ...prev.players[actor.id], ap: 0 },
+        },
+      }));
+      setUnknownApPlayerIds((prev) => {
+        const next = new Set(prev);
+        next.add(actor.id);
+        return next;
+      });
+      return;
+    }
+    const parsed = Math.floor(Number(rawValue));
+    if (!Number.isFinite(parsed)) return;
+    const maxAp = state.config.maxAp;
+    const clamped = Math.max(0, maxAp != null ? Math.min(maxAp, parsed) : parsed);
+    setState((prev) => ({
+      ...prev,
+      players: {
+        ...prev.players,
+        [actor.id]: { ...prev.players[actor.id], ap: clamped },
+      },
+    }));
+    setUnknownApPlayerIds((prev) => {
+      if (!prev.has(actor.id)) return prev;
+      const next = new Set(prev);
+      next.delete(actor.id);
+      return next;
+    });
+  };
+
+  const handleSetActorRange = (rawValue: string) => {
+    if (!actor) return;
+    const minRange = state.config.startingRange;
+    if (rawValue.trim() === "") {
+      setState((prev) => ({
+        ...prev,
+        players: {
+          ...prev.players,
+          [actor.id]: { ...prev.players[actor.id], range: minRange },
+        },
+      }));
+      setUnknownRangePlayerIds((prev) => {
+        const next = new Set(prev);
+        next.add(actor.id);
+        return next;
+      });
+      return;
+    }
+    const parsed = Math.floor(Number(rawValue));
+    if (!Number.isFinite(parsed)) return;
+    const maxRange = state.config.maxRange;
+    const clamped = Math.max(
+      minRange,
+      maxRange != null ? Math.min(maxRange, parsed) : parsed
+    );
+    setState((prev) => ({
+      ...prev,
+      players: {
+        ...prev.players,
+        [actor.id]: { ...prev.players[actor.id], range: clamped },
+      },
+    }));
+    setUnknownRangePlayerIds((prev) => {
+      if (!prev.has(actor.id)) return prev;
+      const next = new Set(prev);
+      next.delete(actor.id);
+      return next;
+    });
   };
 
   return (
@@ -207,11 +325,15 @@ export const SandboxPage: React.FC<SandboxPageProps> = ({
               </div>
               <div className="hud-stat orange">
                 <ApBlockIcon size={14} color="var(--signal-orange)" />
-                <span className="hud-stat-val">{actor.ap} AP</span>
+                <span className="hud-stat-val">
+                  {unknownApPlayerIds.has(actor.id) ? "?" : actor.ap} AP
+                </span>
               </div>
               <div className="hud-stat blue">
                 <RangeBlockIcon size={14} color="var(--ally-blue)" />
-                <span className="hud-stat-val">RNG {actor.range}</span>
+                <span className="hud-stat-val">
+                  RNG {unknownRangePlayerIds.has(actor.id) ? "?" : actor.range}
+                </span>
               </div>
             </>
           )}
@@ -253,23 +375,81 @@ export const SandboxPage: React.FC<SandboxPageProps> = ({
                 }}
               >
                 {Object.values(state.players).map((p) => {
-                  const hideAp =
-                    Boolean(viewerPlayerId) &&
-                    p.id !== viewerPlayerId &&
-                    state.config.showEnemyAp !== true;
+                  const isUnknownAp = unknownApPlayerIds.has(p.id);
                   return (
                     <option key={p.id} value={p.id}>
                       {formatPlayerName(p)} (
                       {p.status === "DEAD"
                         ? "DEAD"
-                        : hideAp
-                          ? `${p.hearts}♥`
-                          : `${p.hearts}♥ ${p.ap}AP`}
+                        : `${p.hearts}♥ ${isUnknownAp ? "?" : p.ap}AP`}
                       )
                     </option>
                   );
                 })}
               </select>
+
+              {actor &&
+                actor.status === "ALIVE" &&
+                (!viewerPlayerId || activePlayerId !== viewerPlayerId) && (
+                  <>
+                    <label
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 6,
+                        fontSize: 12,
+                        color: "var(--muted)",
+                      }}
+                    >
+                      <span>Set AP:</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={state.config.maxAp ?? undefined}
+                        value={unknownApPlayerIds.has(actor.id) ? "" : actor.ap}
+                        placeholder="?"
+                        onChange={(e) => handleSetActorAp(e.target.value)}
+                        style={{
+                          width: 64,
+                          background: "var(--surface-2)",
+                          color: "var(--text)",
+                          border: "1px solid var(--border)",
+                          borderRadius: 6,
+                          padding: "4px 8px",
+                          fontSize: 13,
+                        }}
+                      />
+                    </label>
+                    <label
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 6,
+                        fontSize: 12,
+                        color: "var(--muted)",
+                      }}
+                    >
+                      <span>Set RNG:</span>
+                      <input
+                        type="number"
+                        min={state.config.startingRange}
+                        max={state.config.maxRange ?? undefined}
+                        value={unknownRangePlayerIds.has(actor.id) ? "" : actor.range}
+                        placeholder={`${state.config.startingRange}?`}
+                        onChange={(e) => handleSetActorRange(e.target.value)}
+                        style={{
+                          width: 64,
+                          background: "var(--surface-2)",
+                          color: "var(--text)",
+                          border: "1px solid var(--border)",
+                          borderRadius: 6,
+                          padding: "4px 8px",
+                          fontSize: 13,
+                        }}
+                      />
+                    </label>
+                  </>
+                )}
             </div>
 
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -305,6 +485,7 @@ export const SandboxPage: React.FC<SandboxPageProps> = ({
             pendingMoveCoord={pendingMoveCoord}
             actionMenuPlayerId={actionMenuPlayerId}
             validMoveKeys={validMoveKeys}
+            unknownApPlayerIds={unknownApPlayerIds}
             onSelectTile={(coord) => {
               setActionMenuPlayerId(null);
               setSelectedPlayerId(null);
@@ -347,6 +528,8 @@ export const SandboxPage: React.FC<SandboxPageProps> = ({
           <ActionDock
             state={state}
             actor={actor}
+            isUnknownAp={actor ? unknownApPlayerIds.has(actor.id) : false}
+            isUnknownRange={actor ? unknownRangePlayerIds.has(actor.id) : false}
             onSubmitAction={handleAction}
           />
 
